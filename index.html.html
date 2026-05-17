@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="fi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Työmaa-Varasto PRO</title>
+    
+    <!-- Firebase SDK (Yhteensopivuusversio) -->
+    <script src="https://www.gstatic.com/firebasejs/9.17.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.17.1/firebase-database-compat.js"></script>
+    
+    <style>
+        :root { --safe: #28a745; --warn: #ffc107; --danger: #dc3545; --primary: #007bff; }
+        body { font-family: -apple-system, sans-serif; margin: 0; padding: 10px; background: #f0f2f5; color: #333; }
+        .container { max-width: 500px; margin: 0 auto; }
+
+        /* Yläpalkki: Haku ja Admin-nappi */
+        .header-tools { 
+            position: sticky; 
+            top: 0; 
+            background: #f0f2f5; 
+            z-index: 100; 
+            padding-bottom: 10px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        #searchInput { 
+            width: 100%; 
+            padding: 15px; 
+            border-radius: 12px; 
+            border: 2px solid var(--primary); 
+            font-size: 16px; 
+            box-sizing: border-box; 
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1); 
+        }
+
+        .btn-admin-toggle { 
+            background: #333; 
+            color: white; 
+            padding: 10px; 
+            font-size: 0.8rem; 
+            border-radius: 8px; 
+            width: 100%; 
+            opacity: 0.9;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            font-weight: bold;
+        }
+
+        /* Hallintapaneeli */
+        .admin-box { background: #fff; padding: 15px; border-radius: 12px; margin-bottom: 15px; border: 2px solid #333; display: none; }
+        h3 { margin-top: 0; font-size: 1.1rem; }
+        input[type="text"], input[type="number"] { width: 100%; padding: 12px; margin: 5px 0; border: 1px solid #ccc; border-radius: 8px; box-sizing: border-box; font-size: 16px; }
+        .file-input-label { display: block; padding: 12px; background: #f8f9fa; border-radius: 8px; text-align: center; border: 1px dashed #999; margin: 10px 0; cursor: pointer; }
+
+        /* Kortit */
+        .card { background: white; border-radius: 12px; margin-bottom: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); border-left: 8px solid var(--safe); overflow: hidden; }
+        .card.partial { border-left-color: var(--warn); }
+        .card.empty { border-left-color: var(--danger); }
+        .card-header { padding: 12px 15px; display: flex; justify-content: space-between; align-items: center; }
+        .card-header h3 { margin: 0; font-size: 1.1rem; flex-grow: 1; }
+        .status-badge { font-size: 0.8rem; background: #eee; padding: 4px 8px; border-radius: 6px; font-weight: bold; }
+        
+        .item-image { width: 100%; max-height: 350px; object-fit: contain; display: none; background: #000; }
+        .card-body { padding: 0 15px 12px 15px; }
+
+        /* Lainat */
+        .loan-row { background: #f8f9fa; padding: 10px; border-radius: 8px; margin-top: 6px; font-size: 0.85rem; display: flex; justify-content: space-between; align-items: center; border: 1px solid #eee; }
+        .loan-info-text { display: flex; flex-direction: column; }
+        .loan-date { font-size: 0.7rem; color: #666; margin-top: 2px; }
+        .loan-qty { background: var(--primary); color: white; padding: 2px 7px; border-radius: 4px; font-weight: bold; margin-right: 6px; }
+
+        /* Napit */
+        button { border-radius: 8px; border: none; font-weight: bold; cursor: pointer; transition: 0.2s; }
+        button:active { opacity: 0.6; }
+        .btn-save { background: var(--safe); color: white; padding: 15px; width: 100%; font-size: 1rem; }
+        .btn-borrow { width: 100%; padding: 15px; background: var(--primary); color: white; margin-top: 8px; font-size: 1rem; }
+        .btn-return { background: #eee; padding: 8px 12px; font-size: 0.8rem; color: #333; }
+        .btn-img { background: #eee; padding: 8px; font-size: 1.2rem; margin-left: 8px; border: 1px solid #ddd; }
+        .admin-actions { display: flex; gap: 10px; margin-top: 10px; border-top: 1px solid #eee; padding-top: 10px; }
+        
+        #loader { text-align: center; padding: 40px; font-weight: bold; color: #666; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="header-tools">
+        <input type="text" id="searchInput" placeholder="🔍 Hae työkalua..." onkeyup="render()">
+        <!-- Admin-nappi ylhäällä -->
+        <button class="btn-admin-toggle" onclick="toggleAdmin()" id="adminToggleBtn">🔒 Avaa Hallinta</button>
+    </div>
+
+    <!-- Hallintapaneeli -->
+    <div id="adminPanel" class="admin-box">
+        <h3 id="formTitle">Lisää uusi työkalu</h3>
+        <input type="hidden" id="editId">
+        <input type="text" id="itemName" placeholder="Työkalun nimi">
+        <input type="number" id="itemQty" placeholder="Kokonaiskpl varastossa">
+        
+        <label class="file-input-label" for="itemImage">📷 Ota kuva tai valitse tiedosto</label>
+        <input type="file" id="itemImage" accept="image/*" capture="environment" style="display: none;">
+        <div id="fileStatus" style="font-size: 0.7rem; text-align: center; margin-bottom: 10px; color: var(--primary);"></div>
+
+        <button onclick="saveItem()" id="saveBtn" class="btn-save">TALLENNA PILVEEN</button>
+        <button onclick="clearInputs()" style="background: none; color: #666; margin-top:10px; width:100%; font-size: 0.8rem;">Peruuta / Tyhjennä</button>
+    </div>
+
+    <div id="loader">Ladataan varastoa pilvestä...</div>
+    <div id="inventoryList"></div>
+</div>
+
+<script>
+    // --- FIREBASE ASETUKSET ---
+    const firebaseConfig = {
+      apiKey: "AIzaSyB_yUH1bR_xIaQ_LTZGBTjqlBJWMac9gMI",
+      authDomain: "varastohallinta-4792c.firebaseapp.com",
+      databaseURL: "https://varastohallinta-4792c-default-rtdb.europe-west1.firebasedatabase.app",
+      projectId: "varastohallinta-4792c",
+      storageBucket: "varastohallinta-4792c.firebasestorage.app",
+      messagingSenderId: "20471574805",
+      appId: "1:20471574805:web:9c7d8899fbb5260960f91c",
+      measurementId: "G-XHSY44XPCM"
+    };
+
+    // Alustetaan Firebase
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+    let inventory = {};
+    let isAdmin = false;
+
+    // Kuunnellaan tietokantaa reaaliajassa
+    db.ref('varasto').on('value', (snapshot) => {
+        document.getElementById('loader').style.display = 'none';
+        inventory = snapshot.val() || {};
+        render();
+    });
+
+    // Hallintatilan kytkentä
+    function toggleAdmin() {
+        if (!isAdmin) {
+            const pass = prompt("Syötä ylläpitäjän koodi:");
+            if (pass !== "1234") return alert("Väärä koodi!");
+            isAdmin = true;
+            document.getElementById('adminPanel').style.display = 'block';
+            document.getElementById('adminToggleBtn').innerText = '🔓 Sulje Hallinta';
+        } else {
+            isAdmin = false;
+            document.getElementById('adminPanel').style.display = 'none';
+            document.getElementById('adminToggleBtn').innerText = '🔒 Avaa Hallinta';
+        }
+        render();
+    }
+
+    // Kuvan pakkaus (Optimoitu säästämään kaistaa)
+    async function processImage(file) {
+        return new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.readAsDataURL(file);
+            reader.onload = (e) => {
+                const img = new Image();
+                img.src = e.target.result;
+                img.onload = () => {
+                    const canvas = document.createElement('canvas');
+                    const MAX_WIDTH = 600; // Pienennetty kaistan säästämiseksi
+                    let width = img.width, height = img.height;
+                    if (width > MAX_WIDTH) { height *= MAX_WIDTH / width; width = MAX_WIDTH; }
+                    canvas.width = width; canvas.height = height;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0, width, height);
+                    // Laatu 0.5 säästää huomattavasti tilaa pilvessä ja kaistassa
+                    resolve(canvas.toDataURL('image/jpeg', 0.5));
+                };
+            };
+        });
+    }
+
+    // Tallennus pilveen
+    async function saveItem() {
+        const id = document.getElementById('editId').value || Date.now();
+        const name = document.getElementById('itemName').value;
+        const qty = parseInt(document.getElementById('itemQty').value);
+        const imageFile = document.getElementById('itemImage').files[0];
+
+        if (!name || isNaN(qty)) return alert("Täytä nimi ja määrä!");
+
+        let imgBase64 = inventory[id] ? (inventory[id].image || '') : '';
+        if (imageFile) {
+            document.getElementById('saveBtn').innerText = "Käsitellään kuvaa...";
+            imgBase64 = await processImage(imageFile);
+        }
+
+        db.ref('varasto/' + id).update({
+            id: id,
+            name: name,
+            totalQty: qty,
+            image: imgBase64,
+            loans: inventory[id] ? (inventory[id].loans || []) : []
+        }).then(() => {
+            document.getElementById('saveBtn').innerText = "TALLENNA PILVEEN";
+            clearInputs();
+        });
+    }
+
+    function clearInputs() {
+        document.getElementById('editId').value = '';
+        document.getElementById('itemName').value = '';
+        document.getElementById('itemQty').value = '';
+        document.getElementById('itemImage').value = '';
+        document.getElementById('fileStatus').innerText = '';
+        document.getElementById('formTitle').innerText = 'Lisää uusi työkalu';
+    }
+
+    function editItem(id) {
+        const item = inventory[id];
+        document.getElementById('editId').value = item.id;
+        document.getElementById('itemName').value = item.name;
+        document.getElementById('itemQty').value = item.totalQty;
+        document.getElementById('formTitle').innerText = 'Muokkaa: ' + item.name;
+        document.getElementById('adminPanel').style.display = 'block';
+        window.scrollTo(0,0);
+    }
+
+    function deleteItem(id) {
+        if (confirm("Poistetaanko tuote kokonaan pilvipalvelusta?")) {
+            db.ref('varasto/' + id).remove();
+        }
+    }
+
+    // Lainaaminen päivämäärällä
+    function borrowItems(id) {
+        const item = inventory[id];
+        const loans = item.loans ? Object.values(item.loans) : [];
+        const borrowedSum = loans.reduce((sum, l) => sum + (l.qty || 0), 0);
+        const available = item.totalQty - borrowedSum;
+
+        if (available <= 0) return alert("Kaikki on jo lainassa!");
+
+        const qty = parseInt(prompt(`Montako kappaletta lainataan? (Vapaana: ${available})`, "1"));
+        if (isNaN(qty) || qty <= 0 || qty > available) return alert("Virheellinen määrä!");
+
+        const person = prompt("Lainaajan nimi:");
+        const project = prompt("Työmaa / Kohde:");
+
+        if (person && project) {
+            const now = new Date().toLocaleString('fi-FI', { day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+            db.ref(`varasto/${id}/loans`).push({
+                loanId: Date.now(),
+                person: person,
+                project: project,
+                qty: qty,
+                date: now
+            });
+        }
+    }
+
+    function returnItems(itemId, loanKey) {
+        if(confirm("Palautetaanko nämä kappaleet varastoon?")) {
+            db.ref(`varasto/${itemId}/loans/${loanKey}`).remove();
+        }
+    }
+
+    // Listan piirtäminen
+    function render() {
+        const list = document.getElementById('inventoryList');
+        const search = document.getElementById('searchInput').value.toLowerCase();
+        list.innerHTML = '';
+
+        const items = Object.values(inventory).filter(i => i.name.toLowerCase().includes(search));
+
+        items.forEach(item => {
+            const loansEntries = item.loans ? Object.entries(item.loans) : [];
+            const borrowedSum = loansEntries.reduce((sum, [key, l]) => sum + (l.qty || 0), 0);
+            const available = item.totalQty - borrowedSum;
+            const statusClass = available === 0 ? 'empty' : (borrowedSum > 0 ? 'partial' : '');
+
+            let loansHtml = '';
+            loansEntries.forEach(([key, loan]) => {
+                loansHtml += `
+                    <div class="loan-row">
+                        <div class="loan-info-text">
+                            <span><span class="loan-qty">${loan.qty}</span><b>${loan.project}</b> (${loan.person})</span>
+                            <span class="loan-date">Lainattu: ${loan.date || '---'}</span>
+                        </div>
+                        <button class="btn-return" onclick="returnItems('${item.id}', '${key}')">Palauta</button>
+                    </div>
+                `;
+            });
+
+            const card = document.createElement('div');
+            card.className = `card ${statusClass}`;
+            card.innerHTML = `
+                <div class="card-header">
+                    <h3>${item.name}</h3>
+                    <span class="status-badge">${available} / ${item.totalQty}</span>
+                    ${item.image ? `<button class="btn-img" onclick="document.getElementById('img-${item.id}').style.display = (document.getElementById('img-${item.id}').style.display === 'block') ? 'none' : 'block'">📷</button>` : ''}
+                </div>
+                <img src="${item.image}" class="item-image" id="img-${item.id}" onclick="this.style.display='none'">
+                <div class="card-body">
+                    ${loansHtml}
+                    ${available > 0 ? `<button class="btn-borrow" onclick="borrowItems('${item.id}')">LAINAA KAPPALEITA</button>` : ''}
+                    
+                    ${isAdmin ? `
+                        <div class="admin-actions">
+                            <button onclick="editItem('${item.id}')" style="background:#6c757d; color:white; flex:1; padding:10px;">Muokkaa</button>
+                            <button onclick="deleteItem('${item.id}')" style="background:none; color:red; flex:1; font-size:0.75rem;">Poista</button>
+                        </div>
+                    ` : ''}
+                </div>
+            `;
+            list.appendChild(card);
+        });
+    }
+
+    document.getElementById('itemImage').onchange = function() {
+        if(this.files[0]) document.getElementById('fileStatus').innerText = "Kuva valittu: " + this.files[0].name;
+    };
+</script>
+
+</body>
+</html>
